@@ -5,6 +5,36 @@ import { randomUUID } from 'node:crypto';
 import { postgresConfig } from './online-config.mjs';
 import { exportLogicalBackup, restoreLogicalBackup } from './backup.mjs';
 import { canonical, genesis, ids } from './fixture.mjs';
+export async function hardenExistingSchema(pool, { privateSchemaConfirmed } = {}) {
+    if (privateSchemaConfirmed !== true) throw Error('CONFIRMAR_ORC_FORA_DA_DATA_API');
+    const db = await pool.connect(); let temporaryOwner = false;
+    try {
+        await db.query('BEGIN');
+        const marker = (await db.query("SELECT obj_description('orc'::regnamespace,'pg_namespace') AS marker")).rows[0].marker;
+        if (marker !== 'mtz-homologation-synthetic-only-v1') throw Error('SCHEMA_HOMOLOGACAO_NAO_CONFIRMADO');
+        const table = (await db.query("SELECT pg_get_userbyid(c.relowner) AS owner,c.relforcerowsecurity AS forced FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='orc' AND c.relname='users' AND c.relkind='r'")).rows[0];
+        const functions = (await db.query("SELECT p.proname,pg_get_userbyid(p.proowner) AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orc' AND p.proname IN ('tenant','actor','resolve_actor') AND (p.pronargs=0 OR p.proname='resolve_actor' AND p.pronargs=2)")).rows;
+        if (table?.owner !== 'orc_owner' || table.forced || functions.length !== 3 || functions.some(f => f.owner !== 'orc_owner')) throw Error('ESTRUTURA_FORA_DO_ESCOPO');
+        const version = Number((await db.query('SHOW server_version_num')).rows[0].server_version_num);
+        const canSet = (await db.query("SELECT pg_has_role(current_user,'orc_owner',$1) AS allowed", [version >= 160000 ? 'SET' : 'MEMBER'])).rows[0].allowed;
+        if (!canSet) {
+            const existing = (await db.query("SELECT 1 FROM pg_auth_members WHERE roleid='orc_owner'::regrole AND member=(SELECT oid FROM pg_roles WHERE rolname=current_user) AND grantor=(SELECT oid FROM pg_roles WHERE rolname=current_user)")).rowCount;
+            if (existing) throw Error('GRANT_ADMIN_PREEXISTENTE_REQUER_REVISAO');
+            await db.query(version >= 160000 ? 'GRANT orc_owner TO CURRENT_USER WITH SET TRUE' : 'GRANT orc_owner TO CURRENT_USER');
+            temporaryOwner = true;
+            if (version >= 160000) await db.query('GRANT orc_owner TO CURRENT_USER WITH INHERIT FALSE');
+        }
+        await db.query('SET LOCAL ROLE orc_owner');
+        // Sem FORCE: resolve_actor consulta o diretorio privado antes de definir orc.actor.
+        await db.query('ALTER TABLE orc.users ENABLE ROW LEVEL SECURITY');
+        await db.query('ALTER FUNCTION orc.tenant() SET search_path=pg_catalog,pg_temp');
+        await db.query('ALTER FUNCTION orc.actor() SET search_path=pg_catalog,pg_temp');
+        await db.query('RESET ROLE');
+        if (temporaryOwner) await db.query('REVOKE orc_owner FROM CURRENT_USER');
+        await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK').catch(() => {}); throw e; }
+    finally { db.release(); }
+}
 export async function applySchema(pool, { password, privateSchemaConfirmed } = {}) {
     if (privateSchemaConfirmed !== true) throw Error('CONFIRMAR_ORC_FORA_DA_DATA_API');
     if (typeof password !== 'string' || password.length < 24) throw Error('SENHA_OPERACIONAL_FORTE_NECESSARIA');
@@ -51,6 +81,8 @@ async function run() {
     try {
         if (command === 'apply-schema') {
             await applySchema(pool, { password: env.ORC_APP_PASSWORD, privateSchemaConfirmed: env.CONFIRM_ORC_NOT_EXPOSED === 'yes' });
+        } else if (command === 'harden-existing') {
+            await hardenExistingSchema(pool, { privateSchemaConfirmed: env.CONFIRM_ORC_NOT_EXPOSED === 'yes' });
         } else if (command === 'seed-demo') {
             const marker = (await pool.query("SELECT obj_description('orc'::regnamespace,'pg_namespace') AS marker")).rows[0].marker;
             if (marker !== 'mtz-homologation-synthetic-only-v1') throw Error('DESTINO_NAO_HOMOLOGACAO');
