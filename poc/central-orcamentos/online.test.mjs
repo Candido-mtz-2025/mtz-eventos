@@ -78,7 +78,7 @@ test('Adaptacoes online em laboratorio HTTPS/TLS local, sem Supabase externo', {
         const wrong = await testCertificate(), invalid = new pg.Pool(postgresConfig(lab.db.pool.options.connectionString, wrong.cert.toString()));
         try { await assert.rejects(invalid.query('SELECT 1')); } finally { await invalid.end(); }
         secureAdmin = new pg.Pool(postgresConfig(lab.db.owner.options.connectionString, cert.cert.toString()));
-        await assert.rejects(createHostedPool({ database: postgresConfig(lab.db.owner.options.connectionString, cert.cert.toString()) }), /CONEXAO_SEGURA/);
+        await assert.rejects(createHostedPool({ database: postgresConfig(lab.db.owner.options.connectionString, cert.cert.toString()) }), { stage: 'privilegios_postgres', code: 'ROLE_OPERACIONAL_INCORRETA' });
     });
     if (!runtimePool || !secureAdmin) throw Error('TLS deve passar antes de prosseguir');
     const sessions = createSupabaseSessions({ url: providerBase, publishableKey: 'sb_publishable_local_fixture', verify, fetcher: fetchTLS });
