@@ -89,15 +89,64 @@ $env:CONFIRM_SYNTHETIC_ADMIN='yes'
 $env:CONFIRM_ORC_NOT_EXPOSED='yes' # Somente apos conferir Exposed schemas no painel.
 # Definir credenciais administrativas somente neste processo protegido.
 node admin.mjs apply-schema
-# Arquivo privado com tres objetos {"subject":"UUID_REAL_DO_AUTH_DE_TESTE"}.
-node admin.mjs seed-demo CAMINHO_PRIVADO_MEMBROS_JSON
 ```
 
-apply-schema recusa schema existente; nao cria banco. seed-demo recusa base
-preenchida, cria empresas ficticias A/B e vincula os tres sujeitos reais de Auth
-a A com ler_aplicativo/ler_propostas/criar_proposta/editar_proposta. Nao cria
-usuarios no Auth nem aceita membros do navegador. B nao herda a politica MTZ.
-Os exemplos nao devem ser executados sem autorizacao externa especifica.
+`apply-schema` recusa schema existente; nao cria banco. Se o schema ja existe,
+nao execute esse comando para criar empresas ou usuarios.
+
+Com autorizacao especifica e o schema ja aplicado, use a credencial administrativa
+ja autorizada, com TLS verificado, `PG_CA_FILE` quando necessario e com
+`SUPABASE_URL` apontando ao mesmo projeto da conexao PostgreSQL. Execute
+`node admin.mjs seed-demo -` com o JSON pela entrada padrao, ou passe o caminho
+de um arquivo privado fora do Git no lugar de `-`:
+
+```json
+[{"company":"A","email":"vendedor1@example.invalid"},
+ {"company":"A","email":"vendedor2@example.invalid"},
+ {"company":"B","email":"vendedor3@example.invalid"}]
+```
+
+O seed confirma o marcador, trava e verifica as sete tabelas `orc` vazias.
+Consulta somente os tres e-mails autorizados em `auth.users` e usa os IDs
+existentes como `subject`. Cria duas empresas ficticias e vincula dois usuarios
+a A e um a B, com ler_aplicativo/ler_propostas/criar_proposta/editar_proposta.
+B nao herda a politica MTZ; o servico atual recusa os comandos de escrita de B
+com `POLITICA_EMPRESA_NAO_SUPORTADA`, mesmo com permissoes no vinculo.
+O seed nao cria contas Auth nem aceita membros do navegador. A validacao ocorre
+antes do commit. A saida nao inclui e-mails ou UUIDs.
+
+Para o projeto `mtz-homolog-central`, o diagnostico confirmou que `postgres`
+ja possui BYPASSRLS e leitura, mas nao pode bloquear as tabelas nem inserir.
+**Somente apos autorizacao de execucao remota**, use o modo opt-in:
+
+```powershell
+$env:APP_ENV='homologation'
+$env:CONFIRM_SYNTHETIC_ADMIN='yes'
+$env:SUPABASE_URL='https://ktinjxvpzhlqalucbeaa.supabase.co'
+$env:ADMIN_EXPECTED_HOST='aws-1-sa-east-1.pooler.supabase.com'
+$env:PG_CA_FILE='CAMINHO_LOCAL_DA_CA_OFICIAL_SUPABASE'
+# ADMIN_DATABASE_URL: fornecer por prompt seguro, apenas ao processo local.
+node admin.mjs seed-demo CAMINHO_PRIVADO_MEMBROS_JSON --temporary-admin
+```
+
+Use Session Pooler na porta 5432, usuario `postgres.ktinjxvpzhlqalucbeaa`
+e banco `postgres`, sem `sslmode`, `sslrootcert` ou `options` na URL. Nao
+coloque a senha no comando, em arquivo, no Git, no chat ou no Render. O JSON
+constroi apenas os tres vinculos autorizados e pode ser enviado por stdin (`-`).
+Encerre o processo administrativo apos a operacao.
+
+O modo exige PostgreSQL 16+, autoridade preexistente para assumir `orc_owner`
+ou `ADMIN OPTION` para conceder a si mesmo apenas `SET`, sem heranca nem novo
+`ADMIN`. Usa `orc_owner` para os bloqueios e para conceder/revogar apenas
+`INSERT` nas colunas necessarias de quatro tabelas. O administrador usa seu
+BYPASSRLS preexistente; nao muda RLS, FORCE RLS ou `orc_app`. Os grants criados
+na transacao sao revogados antes do `COMMIT`; ACLs, flags RLS e participacao
+administrativa devem voltar ao estado inicial. Nao altera grants anteriores.
+Confirma estados canonicos na revisao 0, dois vinculos em A, um em B e
+journal/recibos/auditoria vazios. Sucesso: `DEMO_CRIADA_E_VALIDADA` com
+`acessoTemporarioRevogado: true`. Autoridade insuficiente, base ocupada ou
+divergencia abortam sem fallback. Em perda de resposta ao `COMMIT`, verifique
+somente por leitura os vinculos e as ACLs antes de considerar nova tentativa.
 
 7. Iniciar `npm run start:online` com segredos operacionais apenas. SQL nao e
    exposto ao navegador. CSP limita conexoes a mesma origem, sem CORS aberto;

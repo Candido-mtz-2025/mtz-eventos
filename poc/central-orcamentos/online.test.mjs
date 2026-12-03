@@ -168,7 +168,9 @@ test('Adaptacoes online em laboratorio HTTPS/TLS local, sem Supabase externo', {
         await writeFile(new URL('./reports/online/backup-summary.json', import.meta.url), JSON.stringify({ sha256: backup.sha256, counts: backup.counts, restoreEqual: true }));
     });
     await check('Seed administrativo e explicito e nao sobrescreve base existente', async () => {
-        await assert.rejects(seedHostedDemo(secureAdmin, issuer, [ids.alice, ids.bob, ids.carol].map(subject => ({ subject }))), /DEMO_EXIGE_BASE_VAZIA/);
+        await assert.rejects(seedHostedDemo(secureAdmin, issuer, ['alice', 'bob', 'carol'].map((name, i) => ({
+            company: i < 2 ? 'A' : 'B', email: name + '@example.invalid',
+        }))), /DEMO_EXIGE_BASE_VAZIA/);
     });
     await check('Aplicativo completo HTTPS preserva 17 abas, leitura e salvar central', async () => {
         const require = createRequire(import.meta.url), { chromium } = require(process.env.MTZ_PLAYWRIGHT || 'playwright');
