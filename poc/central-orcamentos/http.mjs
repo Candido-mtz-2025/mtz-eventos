@@ -21,7 +21,11 @@ export function createHttpServer({ service, verify, hooks = {}, config = {}, ses
     };
     const server = (tls ? https : http).createServer(...(tls ? [tls] : []), async (req, res) => {
         const requestId = randomUUID(), started = Date.now();
-        res.once('finish', () => { if (online) logger({ requestId, method: req.method, status: res.statusCode, elapsedMs: Date.now() - started }); });
+        let diagnostic;
+        res.once('finish', () => {
+            if (online) logger({ requestId, method: req.method, status: res.statusCode, elapsedMs: Date.now() - started,
+                ...(res.statusCode >= 500 && diagnostic?.etapa ? { transacao: diagnostic } : {}) });
+        });
         const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
             'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': csp, 'X-Frame-Options': 'DENY',
             ...(online ? { 'Strict-Transport-Security': 'max-age=15552000', 'X-Request-Id': requestId } : {}) };
@@ -64,7 +68,9 @@ export function createHttpServer({ service, verify, hooks = {}, config = {}, ses
                 if (route[2] === 'state' && method === 'GET') return json(200, await service.read(identity, tenant));
                 if (route[3] && method === 'GET') return json(200, await service.recover(identity, tenant, route[3]));
                 if (route[2] === 'commands' && method === 'POST') {
-                    const request = await body(), result = await service.execute(identity, tenant, request);
+                    const request = await body();
+                    diagnostic = online ? {} : undefined;
+                    const result = await service.execute(identity, tenant, request, diagnostic);
                     if (await hooks.dropResponse?.(request.operacaoId)) { res.destroy(); return; }
                     return json(200, result);
                 }
