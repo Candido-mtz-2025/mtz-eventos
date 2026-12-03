@@ -93,6 +93,36 @@ Redirect URL futura = RENDER_EXTERNAL_URL + /auth/confirm.
 Templates de convite/recuperacao em AUTH.md. Configurar no projeto exclusivo
 somente apos existir o endereco e mediante autorizacao.
 
+## Concorrencia SQL
+
+Na homologacao, a requisicao de edicao que falhou registrou SQLSTATE `55P03`
+na espera pelo bloqueio do estado, sem solicitar COMMIT e com rollback
+confirmado. Isso nao equivale a `CONFLITO_REVISAO`.
+
+O servico agora le estado e historico no mesmo snapshot SQL, sem lock de
+linha no estado. Autorizacao e os locks de usuario/membro permanecem. A
+validacao e o calculo ocorrem antes do UPDATE condicional por revisao e hash,
+e uma instrucao grava estado, journal, auditoria e recibo. Se a base mudou,
+o servico verifica novamente o historico e confirma um recibo existente ou
+retorna conflito de revisao apenas com revisao divergente. O timeout real continua sendo
+falha de gravacao, sem alteracao de TLS, RLS ou dos limites configurados.
+
+PostgreSQL local, mesmas fixtures e 120 ms simulados por chamada SQL;
+medicao pontual, nao latencia medida em Virginia/Sao Paulo:
+
+| Operacao | Chamadas antes/depois | Tempo total antes/depois | Retencao do lock de estado antes/depois |
+| --- | ---: | ---: | ---: |
+| Consultar | 10 / 5 | 1.300 / 689 ms | 279 / 0 ms |
+| Gravar | 15 / 6 | 2.047 / 860 ms | 1.032 / 132 ms |
+| Recuperar | 11 / 5 | 1.531 / 749 ms | 530 / 0 ms |
+
+Em PowerShell: `$env:MTZ_COMPARE_SQL='1'`, depois
+`node --test poc/central-orcamentos/transaction-performance.test.mjs` na raiz
+do repo. A medicao exclui navegador e Supabase Auth. Menos idas ao banco
+reduzem o custo da distancia entre Render Virginia e Supabase Sao Paulo,
+mas a melhora online ainda requer medicao. O replay integral foi mantido;
+nao foi feita migracao de regiao nem alterada a verificacao de sessao.
+
 ## Evidencias focais
 
 - npm run test:proxy: 6 cenarios aprovados, zero reprovados (7 com agrupador).

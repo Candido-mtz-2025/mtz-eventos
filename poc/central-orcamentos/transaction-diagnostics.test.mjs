@@ -74,11 +74,11 @@ test('Bloqueio real no PostgreSQL distingue timeout 503 de conflito de revisao 4
         assert.equal(timedOut.status, 503);
         assert.deepEqual(timedOut.body, { ok: false, codigo: 'OPERACAO_NAO_CONFIRMADA' });
         const diagnosis = logFor(logs, timedOut).transacao;
-        assert.equal(diagnosis.etapa, 'bloqueio_estado');
+        assert.equal(diagnosis.etapa, 'gravacao_atomica');
         assert.equal(diagnosis.sqlState, '55P03');
         assert.equal(diagnosis.commit, 'nao_solicitado');
         assert.equal(diagnosis.rollback, 'confirmado');
-        assert.ok(diagnosis.duracoesMs.bloqueio_estado >= 4500);
+        assert.ok(diagnosis.duracoesMs.gravacao_atomica >= 4500);
     } finally { await locker.query('ROLLBACK').finally(() => locker.release()); }
     const saved = async () => (await db.owner.query('SELECT operation_id FROM orc.journal ORDER BY revision')).rows.map(row => row.operation_id);
     assert.deepEqual(await saved(), ['diag:create']);
