@@ -2,7 +2,7 @@ import { selecionarEntradasComerciaisFormulario } from '/assets/js/core/proposal
 const online = Boolean(document.querySelector('meta[name="mtz-central"][content="online-homologacao-v1"]'));
 if (online ? location.protocol !== 'https:' : location.hostname !== '127.0.0.1') throw Error('HOST_NAO_AUTORIZADO');
 const main = document.getElementById('appArea'); main.style.display = 'block'; main.inert = true;
-document.getElementById('loginArea').style.display = 'none';
+const loginArea = document.getElementById('loginArea'); loginArea.style.display = 'none';
 const tab = document.getElementById('tab-propostas');
 const bar = document.createElement('div'); bar.className = 'card-header';
 bar.innerHTML = '<strong id="centralIdentidade">Prova local sintetica</strong> <button type="button" id="centralAtualizar" class="btn btn-sm">Atualizar lista</button> <button type="button" id="centralRecuperar" class="btn btn-sm">Recuperar salvamento</button> <output id="centralEstado" role="status">Autenticando...</output>';
@@ -35,7 +35,19 @@ try {
     if (!me.usuario || me.empresas.length !== 1) throw Error('SESSAO_LOCAL_NAO_AUTORIZADA');
     const company = me.empresas[0], base = '/api/companies/' + company.id;
     document.getElementById('centralIdentidade').textContent = company.name + ' | Usuario ' + me.usuario.slice(0, 8);
-    if (company.policy !== 'mtz-gerencial-v2-20:1') throw Error('POLITICA_EMPRESA_NAO_SUPORTADA: nenhum calculo MTZ foi aplicado.');
+    if (company.policy !== 'mtz-gerencial-v2-20:1') {
+        if (online) {
+            const card = document.createElement('div'); card.className = 'login-box';
+            const title = document.createElement('h2'); title.textContent = 'Or\u00e7amentos indispon\u00edveis';
+            const alert = document.createElement('p'); alert.setAttribute('role', 'alert');
+            alert.textContent = 'A grava\u00e7\u00e3o est\u00e1 bloqueada porque esta empresa ainda n\u00e3o tem uma pol\u00edtica de c\u00e1lculo compat\u00edvel. Procure o administrador da empresa.';
+            card.append(title, alert);
+            main.style.display = 'none';
+            loginArea.style.display = 'flex';
+            loginArea.replaceChildren(card);
+        }
+        throw Error('POLITICA_EMPRESA_NAO_SUPORTADA: nenhum calculo MTZ foi aplicado.');
+    }
     const script = src => new Promise((resolve, reject) => { const el = document.createElement('script'); el.src = src; el.onload = resolve; el.onerror = reject; document.head.append(el); });
     const runtime = await request('/central-config.json');
     await script('/assets/js/core/state.js');
